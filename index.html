@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SpiderGame</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #10151f; overflow: hidden; font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; color: #fff; }
+    #game { display: block; width: 100vw; height: 100vh; outline: none; }
+    #load { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; background: #00ff00; transition: opacity .6s; text-align: center; padding: 20px; box-sizing: border-box; }
+    #load.off { opacity: 0; pointer-events: none; }
+    #logo { width: min(820px, 88vw); }
+    #hero { width: min(340px, 60vw); animation: spin 1.1s linear infinite; } @keyframes spin { to { transform: rotate(360deg); } }
+    #bar { width: min(420px, 70vw); height: 18px; border: 5px solid #000; background: #fff; overflow: hidden; } #bar i { display: block; height: 100%; width: 0; background: #ff28a0; transition: width .2s; }
+    #note { color: #000; font-weight: 700; font-size: 16px; min-height: 1.4em; }
+  </style>
+</head>
+<body>
+  <canvas id="game" tabindex="-1"></canvas>
+  <div id="load">
+    <img id="logo" src="logo.png" alt="">
+    <img id="hero" src="hero.png" alt="">
+    <div id="bar"><i></i></div>
+    <div id="note"></div>
+  </div>
+  <script src="peerjs.min.js"></script>
+  <script src="net.js"></script>
+  <script src="Build/bbdae218615d21c99e6ce4bdff834afa.loader.js"></script>
+  <script>
+    const load = document.getElementById('load'), bar = document.querySelector('#bar i'), note = document.getElementById('note'), canvas = document.getElementById('game');
+    if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) note.textContent = '키보드와 마우스가 있는 컴퓨터에서 할 수 있어요.';
+    addEventListener('keydown', e => { if (['Space', 'Tab', 'Quote', 'Slash'].includes(e.code)) e.preventDefault(); });
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    createUnityInstance(canvas, {
+      dataUrl: 'Build/0551fd29a141917027e73fa999ded34e.data.unityweb', frameworkUrl: 'Build/c915869cea938f8b42a106a31c78fe37.framework.js.unityweb', codeUrl: 'Build/dea7a067d3dbbe4bba3a18449ea809d7.wasm.unityweb',
+      streamingAssetsUrl: 'StreamingAssets', companyName: 'DefaultCompany', productName: 'SpiderGame', productVersion: '0.1.0'
+    }, p => { bar.style.width = 100 * p + '%'; }).then(u => { window.game = u; load.classList.add('off'); canvas.focus(); }).catch(e => { note.textContent = '게임을 열지 못했어요. 새로고침해 보세요. (' + e + ')'; });
+  </script>
+</body>
+</html>
