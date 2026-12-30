@@ -9,18 +9,19 @@
   // 게임(유니티)이 부르는 문. 설정이 없어도 있어야 한다
   window.CitySocial = {
     mode(m) { mode = m; where(); see(); }, // 0 시작 화면, 1 싱글, 2 멀티, 3 VS
-    ready: () => cfgOk && myName ? 1 : 0, // 로그인하고 닉네임까지 정했나. 아니면 시작 화면 가운데에 로그인 창이 뜬다
+    ready: () => myName ? 1 : !cfgOk || asking || openPane === 'wait' ? 2 : 0, // 0 로그인해야 한다 (시작 화면에 로그인하기 단추), 1 닉네임까지 정했다, 2 로그인 창이 떠 있거나 알아보는 중
+    open() { asking = true; see(); const i = pals.querySelector('input'); if (i) i.focus(); },
     want: () => pending, take: () => { const p = pending; pending = ''; return p; }
   };
-  if (!conf || !window.firebase) { window.CitySocial.mode = m => { mode = m; }; window.CitySocial.ready = () => 1; return; }
+  if (!conf || !window.firebase) { window.CitySocial.mode = m => { mode = m; }; window.CitySocial.ready = () => 1; window.CitySocial.open = () => { }; return; }
 
   firebase.initializeApp(conf); const auth = firebase.auth(), db = firebase.database(), NOW = firebase.database.ServerValue.TIMESTAMP, mail = id => id + '@' + (conf.authDomain || conf.projectId + '.firebaseapp.com');
-  let me = null, myName = '', epoch = 0, offs = [], friends = new Map(), asks = new Map(), chatWith = null, joining = false, live = false, lastWhere = '', openPane = null, busy = false;
+  let me = null, myName = '', epoch = 0, offs = [], friends = new Map(), asks = new Map(), chatWith = null, joining = false, live = false, lastWhere = '', openPane = null, busy = false, asking = false;
 
   // ---------------- 틀 ----------------
   const css = el('style'); css.textContent = `#pals,#pals *{box-sizing:border-box}#pals{position:fixed;right:0;top:0;bottom:0;width:250px;display:none;flex-direction:column;background:rgba(8,10,16,.93);color:#fff;font-size:14px;line-height:1.4;border-left:4px solid #000;user-select:none}
 #pals.on.wide,#pals.on.mid{display:flex}
-#pals.mid{right:auto;left:50%;top:35%;bottom:auto;transform:translateX(-50%);width:min(92vw,24em);max-height:64%;font-size:clamp(11px,2.4vh,24px);background:rgba(8,10,16,.94);border:.3em solid #000;border-radius:1em;box-shadow:0 0 0 .2em #ffcd28,0 .6em 2em rgba(0,0,0,.6)}#pals.mid .head{justify-content:center;padding:.45em .8em;font-size:1.5em;color:#ffcd28;border:0}#pals.mid .head b{flex:none}#pals.mid .body{padding:0 1.1em 1em;gap:.5em}#pals.mid input{font-size:1.05em;padding:.55em .7em;border:.15em solid #000}#pals.mid button{font-size:1em;padding:.6em}#pals.mid button.main{font-size:1.3em;padding:.5em;font-weight:800}#pals.mid small{font-size:.8em;text-align:center}#pals.mid .err{text-align:center;min-height:1.3em}#palsTab{position:fixed;right:0;top:12px;display:none;padding:9px 13px;border:3px solid #000;border-right:0;border-radius:10px 0 0 10px;background:#ffcd28;color:#000;font:800 15px/1.2 inherit;font-family:inherit;cursor:pointer}#palsTab.on{display:block}#palsTab.ping{background:#ff4e68;color:#fff}
+#pals.mid{right:auto;left:50%;top:35%;bottom:auto;transform:translateX(-50%);width:min(92vw,24em);max-height:64%;font-size:clamp(11px,2.4vh,24px);background:rgba(8,10,16,.94);border:.3em solid #000;border-radius:1em;box-shadow:0 0 0 .2em #ffcd28,0 .6em 2em rgba(0,0,0,.6)}#pals.mid .head{justify-content:center;padding:.45em .8em;font-size:1.5em;color:#ffcd28;border:0}#pals.mid .head b{flex:none}#pals.mid button.shut{position:absolute;right:.3em;top:.3em;font-size:1em;padding:.4em .6em}#pals.mid .body{padding:0 1.1em 1em;gap:.5em}#pals.mid input{font-size:1.05em;padding:.55em .7em;border:.15em solid #000}#pals.mid button{font-size:1em;padding:.6em}#pals.mid button.main{font-size:1.3em;padding:.5em;font-weight:800}#pals.mid small{font-size:.8em;text-align:center}#pals.mid .err{text-align:center;min-height:1.3em}#palsTab{position:fixed;right:0;top:12px;display:none;padding:9px 13px;border:3px solid #000;border-right:0;border-radius:10px 0 0 10px;background:#ffcd28;color:#000;font:800 15px/1.2 inherit;font-family:inherit;cursor:pointer}#palsTab.on{display:block}#palsTab.ping{background:#ff4e68;color:#fff}
 #pals .head{display:flex;align-items:center;gap:8px;padding:12px;font-weight:800;font-size:16px;border-bottom:2px solid #222838}#pals .head b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#pals .body{flex:1;overflow-y:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px;min-height:0}
 #pals button{font:700 13px/1.2 inherit;font-family:inherit;border:0;border-radius:7px;padding:8px 10px;background:#2b3246;color:#fff;cursor:pointer}#pals button:hover{filter:brightness(1.25)}#pals button:disabled{opacity:.5;cursor:default}#pals button.go{background:#26c862;color:#000}#pals button.main{background:#ffcd28;color:#000}#pals button.bad{background:#a32638}#pals button.x{background:none;padding:4px 7px;color:#aeb6cc}
 #pals input{width:100%;font:600 14px inherit;font-family:inherit;padding:9px 10px;border:2px solid #38415c;border-radius:7px;background:#fff;color:#000;outline:none}#pals input:focus{border-color:#ffcd28}#pals h4{margin:6px 0 0;font-size:12px;color:#aeb6cc}#pals small{color:#aeb6cc;font-size:12px}#pals .err{color:#ff8b9b;font-weight:700;min-height:1.4em;margin:0}
@@ -31,10 +32,12 @@
   for (const e of ['keydown', 'keyup', 'keypress']) pals.addEventListener(e, v => v.stopPropagation());
   pals.addEventListener('contextmenu', e => e.stopPropagation());
   /// 커서가 풀려 있을 때(시작 화면, 멈춤)만 보인다
-  function see() { const on = cfgOk && !document.pointerLockElement && !(Talk() && Talk().busy()); const mid = !myName; pals.className = (on ? 'on ' : '') + (mid ? 'mid' : wide ? 'wide' : ''); const n = asks.size + [...friends.values()].reduce((a, f) => a + f.fresh, 0), k = [...friends.values()].filter(f => f.at).length; tab.className = (on && !wide && !mid ? 'on ' : '') + (n ? 'ping' : ''); tab.textContent = n ? `친구 ${k} · 새 소식 ${n}` : `친구 ${k}`; if (!on && pals.contains(document.activeElement)) document.activeElement.blur(); }
+  function see() { const on = cfgOk && !document.pointerLockElement && !(Talk() && Talk().busy()); const mid = !myName; pals.className = (on && (!mid || asking || openPane === 'wait') ? 'on ' : '') + (mid ? 'mid' : wide ? 'wide' : ''); const n = asks.size + [...friends.values()].reduce((a, f) => a + f.fresh, 0), k = [...friends.values()].filter(f => f.at).length; tab.className = (on && !wide && !mid ? 'on ' : '') + (n ? 'ping' : ''); tab.textContent = n ? `친구 ${k} · 새 소식 ${n}` : `친구 ${k}`; if (!on && pals.contains(document.activeElement)) document.activeElement.blur(); }
   document.addEventListener('pointerlockchange', see); setInterval(() => { where(); see(); }, 1000);
   function say(text) { pop.textContent = text; pop.classList.add('on'); clearTimeout(popT); popT = setTimeout(() => pop.classList.remove('on'), 4000); }
-  const head = (title, ...more) => el('div', 'head', null, [el('b', '', title), ...more, ...(myName ? [btn('▶', 'x', () => { wide = false; see(); })] : [])]);
+  const head = (title, ...more) => el('div', 'head', null, [el('b', '', title), ...more, ...(myName ? [btn('▶', 'x', () => { wide = false; see(); })] : openPane === 'wait' ? [] : [btn('✕', 'x shut', shut)])]);
+  function shut() { asking = false; see(); if (document.activeElement) document.activeElement.blur(); }
+  pals.addEventListener('keydown', e => { if (e.key === 'Escape' && !myName && asking) shut(); });
 
   // ---------------- 들어오기 ----------------
   const WHY = { 'auth/email-already-in-use': '이미 있는 아이디예요', 'auth/invalid-credential': '아이디나 비밀번호가 달라요', 'auth/invalid-login-credentials': '아이디나 비밀번호가 달라요', 'auth/wrong-password': '아이디나 비밀번호가 달라요', 'auth/user-not-found': '아이디나 비밀번호가 달라요', 'auth/weak-password': '비밀번호가 너무 쉬워요', 'auth/too-many-requests': '너무 많이 시도했어요. 조금 있다 해 주세요', 'auth/network-request-failed': '인터넷 연결을 확인해 주세요' };
@@ -59,7 +62,7 @@
   }
   async function out() { const u = me; try { if (u && myName) { await db.ref('presence/' + u).onDisconnect().cancel(); await db.ref('presence/' + u).remove(); } } catch (e) { } await auth.signOut(); }
   auth.onAuthStateChanged(async u => {
-    const my = ++epoch; for (const f of offs) f(); offs = []; for (const f of friends.values()) f.stop(); friends = new Map(); asks = new Map(); chatWith = null; me = u ? u.uid : null; myName = ''; live = false; lastWhere = ''; Talk() && Talk().name(''); cfgOk = true; if (!u) { gate(false); return; }
+    const my = ++epoch; for (const f of offs) f(); offs = []; for (const f of friends.values()) f.stop(); friends = new Map(); asks = new Map(); chatWith = null; me = u ? u.uid : null; myName = ''; live = false; lastWhere = ''; Talk() && Talk().name(''); cfgOk = true; if (!u) { asking = false; gate(false); return; }
     openPane = 'wait'; pals.replaceChildren(head('들어가는 중'), el('div', 'body')); see(); let s; try { s = (await Promise.race([db.ref('users/' + me + '/name').get(), new Promise((y, n) => setTimeout(() => n(new Error('늦음')), 12000))])).val(); } catch (e) { if (my === epoch) { pals.replaceChildren(head('연결 안 됨'), el('div', 'body', null, [el('p', 'err', '서버에 이어지지 않았어요.'), btn('다시 하기', 'main', () => location.reload()), btn('로그아웃', '', out)])); } return; }
     if (my !== epoch) return; if (s) enter(s); else naming();
   });
@@ -70,7 +73,7 @@
   const pair = f => [me, f].sort().join('_'), seenKey = f => 'chubby.seen.' + pair(f);
   const recall = k => { try { return +localStorage.getItem(k) || 0; } catch (e) { return 0; } }, keep = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } };
   function enter(s) {
-    myName = s; Talk() && Talk().name(s); const my = epoch, mine = db.ref('presence/' + me); openPane = 'list'; list();
+    myName = s; asking = false; Talk() && Talk().name(s); const my = epoch, mine = db.ref('presence/' + me); openPane = 'list'; list();
     offs.push(on(db.ref('.info/connected'), 'value', async v => { live = false; if (v.val() !== true) return; try { await mine.onDisconnect().remove(); } catch (e) { return; } if (my !== epoch) return; live = true; lastWhere = ''; where(); }));
     offs.push(on(mine, 'value', v => { if (live && lastWhere && v.val() === null) { lastWhere = ''; where(); } })); // 다른 탭을 닫으며 지워졌으면 다시 적는다
     offs.push(on(db.ref('requests/' + me), 'value', async v => { const now = Object.keys(v.val() || {}), next = new Map(); for (const id of now) next.set(id, await nameOf(id)); if (my !== epoch) return; for (const [id, n] of next) if (!asks.has(id)) say(n + '님이 친구 신청을 보냈어요'); asks = next; list(); }));
