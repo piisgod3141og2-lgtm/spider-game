@@ -1,11 +1,11 @@
 // 여럿이 함께 하기: 서버 없이 브라우저끼리 바로 잇는다 (PeerJS / WebRTC).
 // 방에는 정해진 수의 자리가 있고, 들어오는 사람은 빈 자리를 하나 잡은 뒤 나머지 자리의 사람 모두와 이어진다.
 (function () {
-  const ROOT = 'chubby-city-v2-', WAIT = 9000, JOIN = 1, LEAVE = 2, SEATED = 3, FULL = 4, MATCHED = 5;
+  const ROOT = 'chubby-city-v3-', WAIT = 9000, JOIN = 1, LEAVE = 2, SEATED = 3, FULL = 4, MATCHED = 5, TALK = 200;
 
   /// o: prefix 방 이름, seats 자리 수, rooms 방 수(차면 다음 방), first 처음 앉아 볼 자리, only 그 자리만
   function mesh(o, on) {
-    let peer = null, room = 1, seat = o.first || 0, seated = false, closed = false, retry = 1000, nextId = 1;
+    let peer = null, room = o.start || 1, seat = o.first || 0, seated = false, closed = false, retry = 1000, nextId = 1;
     const links = new Map(), name = (r, s) => ROOT + o.prefix + '-' + r + '-' + s, seatOf = id => +id.slice(id.lastIndexOf('-') + 1);
     function drop(id, l) { if (links.get(id) === l) links.delete(id); if (l.open) { l.open = false; on.leave(l); } try { l.conn.close(); } catch (e) { } }
     function add(conn, mine) {
@@ -56,15 +56,16 @@
   }
 
   // ---------------- 게임이 있는 방 ----------------
-  let game = null, inbox = [];
+  let game = null, inbox = [], prefixNow = '', aim = 0;
   function post(what, idx, data) {
     const n = data ? data.length : 0, m = new Uint8Array(5 + n); new DataView(m.buffer).setInt32(0, idx, true); m[4] = what; if (n) m.set(data, 5);
     if (inbox.length > 600) inbox = inbox.filter(x => x[4] !== 0); inbox.push(m); // 탭이 가려져 못 읽는 동안 쌓인 것은 버린다
   }
-  function leave() { if (game) game.close(); game = null; inbox = inbox.filter(m => m[4] === MATCHED); }
+  function leave() { if (game) game.close(); game = null; prefixNow = ''; inbox = inbox.filter(m => m[4] === MATCHED); }
   function join(prefix, seats, rooms, first, only) {
     leave(); if (!window.Peer) return; const live = f => (...a) => { if (game === me) f(...a); };
-    const me = game = mesh({ prefix, seats, rooms, first, only: !!only }, { join: live(l => post(JOIN, l.idx, [l.seat])), leave: live(l => post(LEAVE, l.idx)), data: live((l, d) => post(0, l.idx, d)), seated: live(s => post(SEATED, 0, [s])), full: live(() => post(FULL, 0)) });
+    const start = aim; aim = 0; if (start) rooms = start; prefixNow = prefix; // 친구가 있는 방이면 그 방만 노린다
+    const me = game = mesh({ prefix, seats, rooms, first, start, only: !!only }, { join: live(l => post(JOIN, l.idx, [l.seat])), leave: live(l => post(LEAVE, l.idx)), data: live((l, d) => d[0] === TALK ? hear(l, d) : post(0, l.idx, d)), seated: live(s => post(SEATED, 0, [s])), full: live(() => post(FULL, 0)) });
   }
 
   // ---------------- 매칭 ----------------
@@ -95,7 +96,35 @@
     }, 700);
   }
 
-  window.CityNet = { join, leave, find, stop, take: () => inbox.shift(), send: (d, i) => { if (game) game.send(d, i); }, state: () => game && game.state() };
+  // ---------------- 채팅 ----------------
+  // 글은 이어진 사람들에게 바로 보낸다. 받은 글은 언제나 글자로만 넣는다 (textContent)
+  const LONG = 100, KEEP = 40; const GUEST = '손님' + (100 + Math.floor(Math.random() * 900)); let who = GUEST, box, list, field, typing = false, lastSaid = 0;
+  const clean = (s, n) => typeof s === 'string' ? [...s.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, ' ').trim()].slice(0, n).join('') : '';
+  function build() {
+    if (box) return; const css = document.createElement('style'); css.textContent = `#talk{position:fixed;left:1.6vw;bottom:3vh;width:min(420px,42vw);font-size:clamp(12px,1.5vw,18px);line-height:1.45;color:#fff;pointer-events:none;display:none;text-shadow:0 0 3px #000,0 1px 2px #000;font-weight:700}
+#talk.on{display:block}#talk .list{max-height:34vh;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;padding:6px 10px;border-radius:8px;overflow-wrap:anywhere}#talk .list p{margin:0;transition:opacity .6s}#talk .list p.old{opacity:0}
+#talk.open .list{background:rgba(0,0,0,.45)}#talk.open .list p.old{opacity:1}#talk input{display:none;box-sizing:border-box;width:100%;margin-top:6px;padding:8px 10px;border:3px solid #000;border-radius:8px;background:#fff;color:#000;font:inherit;outline:none;pointer-events:auto}#talk.open input{display:block}`; document.head.append(css);
+    box = document.createElement('div'); box.id = 'talk'; list = document.createElement('div'); list.className = 'list'; field = document.createElement('input'); field.maxLength = LONG; field.placeholder = 'Enter로 보내기'; field.autocomplete = 'off'; box.append(list, field); document.body.append(box);
+    for (const e of ['keydown', 'keyup', 'keypress']) field.addEventListener(e, v => { v.stopPropagation(); if (e !== 'keydown' || v.isComposing || v.keyCode === 229) return; if (v.key === 'Enter') { v.preventDefault(); say(field.value); shut(); const c = document.getElementById('game'), p = c.requestPointerLock && c.requestPointerLock(); if (p && p.catch) p.catch(() => { }); } else if (v.key === 'Escape' || v.key === 'Tab') { v.preventDefault(); shut(); } });
+    field.addEventListener('blur', () => { if (typing) shut(); });
+  }
+  function line(name, text) {
+    build(); const p = document.createElement('p'); if (name) { const b = document.createElement('span'); let h = 0; for (const c of name) h = (h * 31 + c.codePointAt(0)) % 360; b.style.color = `hsl(${h},100%,72%)`; b.textContent = name + ': '; p.append(b); }
+    p.append(document.createTextNode(text)); list.append(p); while (list.children.length > KEEP) list.firstChild.remove(); setTimeout(() => p.classList.add('old'), 9000);
+  }
+  function say(s) { s = clean(s, LONG); const now = Date.now(); if (!s || !game || now - lastSaid < 400) return; lastSaid = now; const t = text.encode(JSON.stringify({ n: who, t: s })), d = new Uint8Array(1 + t.length); d[0] = TALK; d.set(t, 1); game.send(d, -1); line(who, s); }
+  function hear(l, d) { // 한 사람이 쏟아 내는 글은 버린다
+    const now = Date.now(); l.talk = Math.min(5, (l.talk ?? 5) + (now - (l.talkAt || now)) / 1000); l.talkAt = now; if (l.talk < 1) return; l.talk--;
+    let m; try { m = JSON.parse(read.decode(d.subarray(1))); } catch (e) { return; } if (!m) return; const s = clean(m.t, LONG); if (s) line(clean(m.n, 12) || '손님', s);
+  }
+  function shut() { if (!typing) return; typing = false; field.value = ''; box.classList.remove('open'); field.blur(); document.getElementById('game').focus(); }
+  window.CityTalk = {
+    show(on) { build(); shut(); box.classList.toggle('on', on); list.textContent = ''; if (on) line('', 'T를 누르면 채팅할 수 있어요'); },
+    open() { build(); typing = true; box.classList.add('open'); if (document.pointerLockElement) document.exitPointerLock(); field.value = ''; field.focus(); }, typing: () => typing || document.activeElement instanceof HTMLInputElement, busy: () => typing,
+    name(n) { who = n || GUEST; }, whisper(n, t) { line('[친구] ' + n, t); }
+  };
+
+  window.CityNet = { join, leave, find, stop, take: () => inbox.shift(), send: (d, i) => { if (game) game.send(d, i); }, state: () => game && game.state(), prefix: () => prefixNow, aim: n => { aim = n; } };
   addEventListener('pagehide', () => { leave(); stop(); });
   addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 })();

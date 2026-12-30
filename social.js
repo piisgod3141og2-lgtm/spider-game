@@ -1,0 +1,122 @@
+// 계정과 친구: 회원가입, 로그인, 친구창, 친구 서버로 들어가기, 친구 채팅 (Firebase Auth + Realtime Database).
+// 누가 무엇을 볼 수 있는지는 서버 규칙(firebase-rules.json)이 막는다. 남의 글은 언제나 글자로만 넣는다 (textContent)
+(function () {
+  const conf = window.FIREBASE; let mode = 0, pending = '', cfgOk = false;
+  const Net = () => window.CityNet, Talk = () => window.CityTalk;
+  const el = (tag, cls, text, kids) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; if (kids) e.append(...kids); return e; };
+  const btn = (text, cls, act) => { const b = el('button', cls, text); b.type = 'button'; b.onclick = act; return b; };
+
+  // 게임(유니티)이 부르는 문. 설정이 없어도 있어야 한다
+  window.CitySocial = {
+    mode(m) { mode = m; where(); see(); }, // 0 시작 화면, 1 싱글, 2 멀티, 3 VS
+    want: () => pending, take: () => { const p = pending; pending = ''; return p; }
+  };
+  if (!conf || !window.firebase) { window.CitySocial.mode = m => { mode = m; }; return; }
+
+  firebase.initializeApp(conf); const auth = firebase.auth(), db = firebase.database(), NOW = firebase.database.ServerValue.TIMESTAMP, mail = id => id + '@' + (conf.authDomain || conf.projectId + '.firebaseapp.com');
+  let me = null, myName = '', epoch = 0, offs = [], friends = new Map(), asks = new Map(), chatWith = null, joining = false, live = false, lastWhere = '', openPane = null, busy = false;
+
+  // ---------------- 틀 ----------------
+  const css = el('style'); css.textContent = `#pals,#pals *{box-sizing:border-box}#pals{position:fixed;right:0;top:0;bottom:0;width:250px;display:none;flex-direction:column;background:rgba(8,10,16,.93);color:#fff;font-size:14px;line-height:1.4;border-left:4px solid #000;user-select:none}
+#pals.on.wide{display:flex}#palsTab{position:fixed;right:0;top:12px;display:none;padding:9px 13px;border:3px solid #000;border-right:0;border-radius:10px 0 0 10px;background:#ffcd28;color:#000;font:800 15px/1.2 inherit;font-family:inherit;cursor:pointer}#palsTab.on{display:block}#palsTab.ping{background:#ff4e68;color:#fff}
+#pals .head{display:flex;align-items:center;gap:8px;padding:12px;font-weight:800;font-size:16px;border-bottom:2px solid #222838}#pals .head b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#pals .body{flex:1;overflow-y:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px;min-height:0}
+#pals button{font:700 13px/1.2 inherit;font-family:inherit;border:0;border-radius:7px;padding:8px 10px;background:#2b3246;color:#fff;cursor:pointer}#pals button:hover{filter:brightness(1.25)}#pals button:disabled{opacity:.5;cursor:default}#pals button.go{background:#26c862;color:#000}#pals button.main{background:#ffcd28;color:#000}#pals button.bad{background:#a32638}#pals button.x{background:none;padding:4px 7px;color:#aeb6cc}
+#pals input{width:100%;font:600 14px inherit;font-family:inherit;padding:9px 10px;border:2px solid #38415c;border-radius:7px;background:#fff;color:#000;outline:none}#pals input:focus{border-color:#ffcd28}#pals h4{margin:6px 0 0;font-size:12px;color:#aeb6cc}#pals small{color:#aeb6cc;font-size:12px}#pals .err{color:#ff8b9b;font-weight:700;min-height:1.4em;margin:0}
+#pals .pal{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:8px;background:#151a27}#pals .pal .who{flex:1;min-width:0;cursor:pointer}#pals .pal .who b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#pals .pal.off{opacity:.55}#pals .dot{width:10px;height:10px;border-radius:50%;background:#5b6275;flex:none}#pals .on1 .dot{background:#9dff1f}#pals .new{background:#ff4e68;border-radius:9px;padding:0 7px;font-size:12px;font-weight:800}
+#pals .row{display:flex;gap:6px}#pals .row>*{flex:1}#pals .msgs{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:5px;min-height:0;user-select:text}#pals .msgs p{margin:0;padding:6px 9px;border-radius:9px;background:#232a3d;max-width:88%;align-self:flex-start;overflow-wrap:anywhere}#pals .msgs p.me{background:#ffcd28;color:#000;align-self:flex-end}
+#palsPop{position:fixed;left:50%;top:14px;transform:translateX(-50%);max-width:80vw;padding:9px 16px;border:3px solid #000;border-radius:10px;background:#fff;color:#000;font-weight:800;font-size:15px;opacity:0;transition:opacity .3s;pointer-events:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#palsPop.on{opacity:1}`; document.head.append(css);
+  const pals = el('div'), tab = btn('친구', '', () => { wide = true; see(); }), pop = el('div'); pals.id = 'pals'; tab.id = 'palsTab'; pop.id = 'palsPop'; document.body.append(pals, tab, pop); let wide = innerWidth >= 1300, popT = 0;
+  for (const e of ['keydown', 'keyup', 'keypress']) pals.addEventListener(e, v => v.stopPropagation());
+  pals.addEventListener('contextmenu', e => e.stopPropagation());
+  /// 커서가 풀려 있을 때(시작 화면, 멈춤)만 보인다
+  function see() { const on = cfgOk && !document.pointerLockElement && !(Talk() && Talk().busy()); pals.className = (on ? 'on ' : '') + (wide ? 'wide' : ''); const n = asks.size + [...friends.values()].reduce((a, f) => a + f.fresh, 0), k = [...friends.values()].filter(f => f.at).length; tab.className = (on && !wide ? 'on ' : '') + (n ? 'ping' : ''); tab.textContent = !me ? '로그인' : n ? `친구 ${k} · 새 소식 ${n}` : `친구 ${k}`; if (!on && pals.contains(document.activeElement)) document.activeElement.blur(); }
+  document.addEventListener('pointerlockchange', see); setInterval(() => { where(); see(); }, 1000);
+  function say(text) { pop.textContent = text; pop.classList.add('on'); clearTimeout(popT); popT = setTimeout(() => pop.classList.remove('on'), 4000); }
+  const head = (title, ...more) => el('div', 'head', null, [el('b', '', title), ...more, btn('▶', 'x', () => { wide = false; see(); })]);
+
+  // ---------------- 들어오기 ----------------
+  const WHY = { 'auth/email-already-in-use': '이미 있는 아이디예요', 'auth/invalid-credential': '아이디나 비밀번호가 달라요', 'auth/invalid-login-credentials': '아이디나 비밀번호가 달라요', 'auth/wrong-password': '아이디나 비밀번호가 달라요', 'auth/user-not-found': '아이디나 비밀번호가 달라요', 'auth/weak-password': '비밀번호가 너무 쉬워요', 'auth/too-many-requests': '너무 많이 시도했어요. 조금 있다 해 주세요', 'auth/network-request-failed': '인터넷 연결을 확인해 주세요' };
+  function field(type, hint, auto) { const i = el('input'); i.type = type; i.placeholder = hint; i.autocomplete = auto; i.spellcheck = false; i.autocapitalize = 'off'; return i; }
+  function gate(join) {
+    openPane = 'gate'; const id = field('text', '아이디 (영어, 숫자)', 'username'), pw = field('password', '비밀번호', join ? 'new-password' : 'current-password'), err = el('p', 'err'); id.maxLength = 16;
+    const form = el('form', 'body', null, [id, pw]); let pw2; if (join) { pw2 = field('password', '비밀번호 한 번 더', 'new-password'); form.append(pw2); } const ok = el('button', 'main', join ? '회원가입' : '로그인'); ok.type = 'submit'; form.append(err, ok, btn(join ? '이미 아이디가 있어요' : '처음이에요 (회원가입)', '', () => gate(!join)));
+    form.append(el('small', '', join ? '다른 곳에서 쓰는 비밀번호는 쓰지 마세요. 비밀번호를 잊으면 다시 찾을 수 없어요.' : '로그인하지 않아도 게임은 할 수 있어요.'));
+    form.onsubmit = async e => {
+      e.preventDefault(); if (ok.disabled) return; const u = id.value.trim().toLowerCase(); if (!/^[a-z0-9_]{4,16}$/.test(u)) { err.textContent = '아이디는 영어, 숫자로 4~16자예요'; return; } if (join && pw.value.length < 8) { err.textContent = '비밀번호는 8자 이상이에요'; return; } if (join && pw.value !== pw2.value) { err.textContent = '비밀번호가 서로 달라요'; return; }
+      ok.disabled = true; err.textContent = ''; try { if (join) await auth.createUserWithEmailAndPassword(mail(u), pw.value); else await auth.signInWithEmailAndPassword(mail(u), pw.value); } catch (x) { err.textContent = WHY[x.code] || '안 됐어요. 다시 해 주세요 (' + (x.code || '알 수 없음') + ')'; } ok.disabled = false;
+    };
+    pals.replaceChildren(head(join ? '회원가입' : '로그인'), form); see();
+  }
+  function naming() {
+    openPane = 'name'; const n = field('text', '닉네임 (한글도 돼요)', 'off'), err = el('p', 'err'), ok = el('button', 'main', '정하기'); n.maxLength = 10; ok.type = 'submit'; const form = el('form', 'body', null, [n, el('small', '', '친구가 이 이름으로 나를 찾아요. 나중에 바꿀 수 없어요. 진짜 이름은 쓰지 않는 게 좋아요.'), err, ok, btn('로그아웃', '', out)]);
+    form.onsubmit = async e => {
+      e.preventDefault(); const s = n.value.normalize('NFC').trim(), my = me, k = s.toLowerCase(); if (!/^[a-zA-Z0-9_가-힣]{2,10}$/.test(s)) { err.textContent = '한글, 영어, 숫자로 2~10자예요'; return; } ok.disabled = true; err.textContent = '';
+      try { if ((await db.ref('names/' + k).get()).exists()) err.textContent = '이미 있는 닉네임이에요'; else { await db.ref().update({ ['names/' + k]: my, ['users/' + my + '/name']: s }); if (me === my) enter(s); return; } } catch (x) { err.textContent = '안 됐어요. 다른 닉네임으로 해 보세요'; } ok.disabled = false;
+    };
+    pals.replaceChildren(head('닉네임 정하기'), form); see();
+  }
+  async function out() { const u = me; try { if (u && myName) { await db.ref('presence/' + u).onDisconnect().cancel(); await db.ref('presence/' + u).remove(); } } catch (e) { } await auth.signOut(); }
+  auth.onAuthStateChanged(async u => {
+    const my = ++epoch; for (const f of offs) f(); offs = []; for (const f of friends.values()) f.stop(); friends = new Map(); asks = new Map(); chatWith = null; me = u ? u.uid : null; myName = ''; live = false; lastWhere = ''; Talk() && Talk().name(''); cfgOk = true; if (!u) { gate(false); return; }
+    openPane = 'wait'; pals.replaceChildren(head('들어가는 중'), el('div', 'body')); see(); let s; try { s = (await db.ref('users/' + me + '/name').get()).val(); } catch (e) { if (my === epoch) { pals.replaceChildren(head('연결 안 됨'), el('div', 'body', null, [el('p', 'err', '서버에 이어지지 않았어요.'), btn('다시 하기', 'main', () => location.reload()), btn('로그아웃', '', out)])); } return; }
+    if (my !== epoch) return; if (s) enter(s); else naming();
+  });
+
+  // ---------------- 들어온 뒤 ----------------
+  function on(ref, ev, f) { const h = ref.on(ev, f, () => { }); return () => ref.off(ev, h); }
+  const names = new Map(); async function nameOf(id) { if (!names.has(id)) names.set(id, db.ref('users/' + id + '/name').get().then(s => s.val() || '알 수 없음').catch(() => { names.delete(id); return '알 수 없음'; })); return names.get(id); }
+  const pair = f => [me, f].sort().join('_'), seenKey = f => 'chubby.seen.' + pair(f);
+  const recall = k => { try { return +localStorage.getItem(k) || 0; } catch (e) { return 0; } }, keep = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } };
+  function enter(s) {
+    myName = s; Talk() && Talk().name(s); const my = epoch, mine = db.ref('presence/' + me); openPane = 'list'; list();
+    offs.push(on(db.ref('.info/connected'), 'value', async v => { live = false; if (v.val() !== true) return; try { await mine.onDisconnect().remove(); } catch (e) { return; } if (my !== epoch) return; live = true; lastWhere = ''; where(); }));
+    offs.push(on(mine, 'value', v => { if (live && lastWhere && v.val() === null) { lastWhere = ''; where(); } })); // 다른 탭을 닫으며 지워졌으면 다시 적는다
+    offs.push(on(db.ref('requests/' + me), 'value', async v => { const now = Object.keys(v.val() || {}), next = new Map(); for (const id of now) next.set(id, await nameOf(id)); if (my !== epoch) return; for (const [id, n] of next) if (!asks.has(id)) say(n + '님이 친구 신청을 보냈어요'); asks = next; list(); }));
+    offs.push(on(db.ref('friends/' + me), 'value', async v => {
+      const ids = Object.keys(v.val() || {}); for (const [id, f] of [...friends]) if (!ids.includes(id)) { f.stop(); friends.delete(id); if (chatWith === id) { chatWith = null; openPane = 'list'; } }
+      for (const id of ids) if (!friends.has(id)) { const f = { id, name: '...', at: '', msgs: [], fresh: 0, stop() { } }; friends.set(id, f); watch(f, my); } list();
+    }));
+  }
+  function watch(f, my) {
+    nameOf(f.id).then(n => { f.name = n; list(); }); const a = on(db.ref('presence/' + f.id), 'value', v => { f.at = typeof v.val() === 'string' ? v.val() : ''; list(); });
+    let loaded = false; const b = on(db.ref('dm/' + pair(f.id)).limitToLast(50), 'value', v => {
+      const had = f.msgs.length ? f.msgs[f.msgs.length - 1].at : 0; f.msgs = []; v.forEach(m => { const x = m.val(); if (x && typeof x.text === 'string') f.msgs.push({ me: x.from === me, text: x.text.slice(0, 200), at: x.at }); });
+      const last = f.msgs[f.msgs.length - 1], reading = chatWith === f.id && pals.className === 'on wide'; if (reading && last) keep(seenKey(f.id), last.at); const seen = recall(seenKey(f.id)); f.fresh = f.msgs.filter(m => !m.me && m.at > seen).length;
+      if (loaded && last && !last.me && last.at > had && !reading) { say(f.name + ': ' + last.text); Talk() && Talk().whisper(f.name, last.text); } loaded = true; if (chatWith === f.id) messages(f); list();
+    }); f.stop = () => { a(); b(); };
+  }
+  /// 지금 어디서 노는지 친구에게 알린다
+  function where() {
+    const s = Net() && Net().state(), at = Net() && Net().prefix() || ''; let w = 'menu'; if (at.startsWith('room-') && s && s.seated) w = 'p:' + at.slice(5); else if (mode === 2 && at === 'open' && s && s.seated) w = 'b:' + s.room; else if (mode === 1) w = 'solo'; else if (mode === 3) w = 'vs';
+    if (!live || !me || !myName || w === lastWhere) return; lastWhere = w; db.ref('presence/' + me).set(w).catch(() => { lastWhere = ''; });
+  }
+  const PLACE = w => !w ? '접속 안 함' : w === 'menu' ? '시작 화면' : w === 'solo' ? '싱글 하는 중' : w === 'vs' ? 'VS 하는 중' : w[0] === 'p' ? '파티에 있음' : '멀티 하는 중';
+  function go(f) { if (!/^(b:\d{1,3}|p:\d{5})$/.test(f.at)) return; if (f.at === lastWhere) { say('이미 같은 서버에 있어요'); return; } pending = f.at; say(f.name + '님의 서버로 가는 중'); }
+
+  // ---------------- 친구 목록 ----------------
+  let addText = '', addErr = '';
+  function list() {
+    see(); if (openPane !== 'list' || !myName) return; const old = pals.querySelector('.add input'), hot = old && document.activeElement === old; if (old && old.dataset.ime) return; // 한글을 짜 맞추는 동안에는 건드리지 않는다
+    const scroll = pals.querySelector('.body') ? pals.querySelector('.body').scrollTop : 0, body = el('div', 'body'), add = el('form', 'row add'), n = old || field('text', '닉네임으로 친구 추가', 'off'), ok = el('button', 'main', '추가'); n.maxLength = 10; ok.type = 'submit'; ok.style.flex = 'none'; add.append(n, ok); n.oncompositionstart = () => { n.dataset.ime = '1'; }; n.oncompositionend = () => { delete n.dataset.ime; setTimeout(list, 0); };
+    add.onsubmit = e => { e.preventDefault(); ask(n); }; body.append(add, el('p', 'err', addErr));
+    if (asks.size) body.append(el('h4', '', '친구 신청')); for (const [id, name] of asks) body.append(el('div', 'pal', null, [el('div', 'who', null, [el('b', '', name)]), btn('수락', 'go', () => answer(id, true)), btn('거절', '', () => answer(id, false)), btn('차단', 'bad', () => answer(id, false, true))]));
+    const all = [...friends.values()].sort((a, b) => !a.at - !b.at || a.name.localeCompare(b.name)); body.append(el('h4', '', `친구 ${all.filter(f => f.at).length}/${all.length}`)); if (!all.length) body.append(el('small', '', '아직 친구가 없어요. 닉네임으로 추가해 보세요.'));
+    for (const f of all) { const w = el('div', 'who', null, [el('b', '', f.name), el('small', '', PLACE(f.at))]); w.onclick = () => talkTo(f); const r = el('div', 'pal ' + (f.at ? 'on1' : 'off'), null, [el('span', 'dot'), w]); if (f.fresh) r.append(el('span', 'new', f.fresh)); if (/^[bp]:/.test(f.at)) r.append(btn('참가하기', 'go', () => go(f))); body.append(r); }
+    pals.replaceChildren(head(myName, btn('로그아웃', 'x', out)), body); body.scrollTop = scroll; if (hot) n.focus(); see();
+  }
+  async function ask(input) {
+    const s = input.value.normalize('NFC').trim(), k = s.toLowerCase(); if (busy || !s) return; busy = true; const tell = t => { addErr = t; }; try {
+      if (!/^[a-z0-9_가-힣]{2,10}$/.test(k)) tell('그런 닉네임은 없어요'); else { const id = (await db.ref('names/' + k).get()).val(); if (!id) tell('그런 닉네임은 없어요'); else if (id === me) tell('내 닉네임이에요'); else if (friends.has(id)) tell('이미 친구예요'); else if (asks.has(id)) { await answer(id, true); tell(''); input.value = ''; } else { await db.ref('blocks/' + me + '/' + id).remove(); await db.ref('requests/' + id + '/' + me).set(NOW).catch(() => { }); tell(''); input.value = ''; say(s + '님에게 친구 신청을 보냈어요'); } } // 이미 보냈거나 차단당했어도 티 내지 않는다
+    } catch (e) { tell('안 됐어요. 다시 해 주세요'); } busy = false; list();
+  }
+  async function answer(id, yes, block) { const u = { ['requests/' + me + '/' + id]: null }; if (yes) { u['friends/' + me + '/' + id] = true; u['friends/' + id + '/' + me] = true; } if (block) u['blocks/' + me + '/' + id] = true; try { await db.ref().update(u); } catch (e) { say('안 됐어요. 다시 해 주세요'); } }
+
+  // ---------------- 친구 채팅 ----------------
+  let msgs;
+  function talkTo(f) {
+    openPane = 'chat'; chatWith = f.id; msgs = el('div', 'msgs'); const n = field('text', '메시지', 'off'), form = el('form', 'row', null, [n]); n.maxLength = 200; let sure = false, last = 0; const cut = btn('친구 끊기', 'x', () => { if (!sure) { sure = true; cut.textContent = '정말 끊을까요?'; return; } db.ref().update({ ['friends/' + me + '/' + f.id]: null, ['friends/' + f.id + '/' + me]: null }).catch(() => say('안 됐어요. 다시 해 주세요')); });
+    form.onsubmit = async e => { e.preventDefault(); const s = n.value.trim(); if (!s || Date.now() - last < 400) return; last = Date.now(); n.value = ''; try { await db.ref('dm/' + pair(f.id)).push({ from: me, text: s, at: NOW }); } catch (x) { if (!n.value) n.value = s; say('보내지 못했어요'); } };
+    const body = el('div', 'body', null, [msgs, form, cut]); body.style.overflow = 'hidden'; pals.replaceChildren(head(f.name, btn('뒤로', '', () => { chatWith = null; openPane = 'list'; list(); })), body); messages(f); n.focus(); see();
+  }
+  function messages(f) { if (!msgs) return; msgs.replaceChildren(...f.msgs.map(m => el('p', m.me ? 'me' : '', m.text))); msgs.scrollTop = msgs.scrollHeight; const last = f.msgs[f.msgs.length - 1]; if (last && pals.className === 'on wide') { keep(seenKey(f.id), last.at); f.fresh = 0; } }
+})();
