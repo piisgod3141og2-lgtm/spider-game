@@ -101,9 +101,9 @@
   const LONG = 100, KEEP = 40; const GUEST = '손님' + (100 + Math.floor(Math.random() * 900)); let who = GUEST, box, list, field, typing = false, lastSaid = 0;
   const clean = (s, n) => typeof s === 'string' ? [...s.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, ' ').trim()].slice(0, n).join('') : '';
   function build() {
-    if (box) return; const css = document.createElement('style'); css.textContent = `#talk{position:fixed;left:1.6vw;bottom:3vh;width:min(420px,42vw);font-size:clamp(12px,1.5vw,18px);line-height:1.45;color:#fff;pointer-events:none;display:none;text-shadow:0 0 3px #000,0 1px 2px #000;font-weight:700}
-#talk.on{display:block}#talk .list{max-height:34vh;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;padding:6px 10px;border-radius:8px;overflow-wrap:anywhere}#talk .list p{margin:0;transition:opacity .6s}#talk .list p.old{opacity:0}
-#talk.open .list{background:rgba(0,0,0,.45)}#talk.open .list p.old{opacity:1}#talk input{display:none;box-sizing:border-box;width:100%;margin-top:6px;padding:8px 10px;border:3px solid #000;border-radius:8px;background:#fff;color:#000;font:inherit;outline:none;pointer-events:auto}#talk.open input{display:block}`; document.head.append(css);
+    if (box) return; const css = document.createElement('style'); css.textContent = `#talk{position:fixed;left:2.5vw;bottom:13vh;width:min(46vw,32em);font-size:clamp(15px,min(3vh,2.2vw),36px);line-height:1.4;color:#fff;pointer-events:none;display:none;text-shadow:0 0 3px #000,0 1px 2px #000;font-weight:700}
+#talk.on{display:block}#talk .list{max-height:46vh;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:.25em;padding:.4em;border-radius:.6em;overflow-wrap:anywhere}#talk .list p{margin:0;padding:.2em .6em;border-radius:.5em;background:rgba(0,0,0,.55);align-self:flex-start;max-width:100%;box-sizing:border-box;transition:opacity .6s}#talk .list p.old{opacity:0}
+#talk.open .list{background:rgba(0,0,0,.45)}#talk.open .list p.old{opacity:1}#talk input{display:none;box-sizing:border-box;width:100%;margin-top:.4em;padding:.5em .7em;border:.18em solid #ffcd28;border-radius:.6em;background:#fff;color:#000;font:inherit;outline:none;pointer-events:auto}#talk.open input{display:block}`; document.head.append(css);
     box = document.createElement('div'); box.id = 'talk'; list = document.createElement('div'); list.className = 'list'; field = document.createElement('input'); field.maxLength = LONG; field.placeholder = 'Enter로 보내기'; field.autocomplete = 'off'; box.append(list, field); document.body.append(box);
     for (const e of ['keydown', 'keyup', 'keypress']) field.addEventListener(e, v => { v.stopPropagation(); if (e !== 'keydown' || v.isComposing || v.keyCode === 229) return; if (v.key === 'Enter') { v.preventDefault(); say(field.value); shut(); const c = document.getElementById('game'), p = c.requestPointerLock && c.requestPointerLock(); if (p && p.catch) p.catch(() => { }); } else if (v.key === 'Escape' || v.key === 'Tab') { v.preventDefault(); shut(); } });
     field.addEventListener('blur', () => { if (typing) shut(); });
@@ -119,7 +119,7 @@
   }
   function shut() { if (!typing) return; typing = false; field.value = ''; box.classList.remove('open'); field.blur(); document.getElementById('game').focus(); }
   window.CityTalk = {
-    show(on) { build(); shut(); box.classList.toggle('on', on); list.textContent = ''; if (on) line('', 'T를 누르면 채팅할 수 있어요'); },
+    show(on) { build(); shut(); box.classList.toggle('on', on); list.textContent = ''; if (on) line('', '/ 를 누르면 채팅할 수 있어요'); },
     open() { build(); typing = true; box.classList.add('open'); if (document.pointerLockElement) document.exitPointerLock(); field.value = ''; field.focus(); }, typing: () => typing || document.activeElement instanceof HTMLInputElement, busy: () => typing,
     name(n) { who = n || GUEST; }, whisper(n, t) { line('[친구] ' + n, t); }
   };
