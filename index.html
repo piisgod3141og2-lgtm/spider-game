@@ -31,14 +31,14 @@
   <script src="firebase-auth-compat.js"></script>
   <script src="firebase-database-compat.js"></script>
   <script src="social.js"></script>
-  <script src="Build/3e68025dbfa3b007bd342fb1653a3190.loader.js"></script>
+  <script src="Build/b776293d29d4a1dfb53d233876fa3e10.loader.js"></script>
   <script>
     const load = document.getElementById('load'), bar = document.querySelector('#bar i'), note = document.getElementById('note'), canvas = document.getElementById('game');
     if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) note.textContent = CitySets.T('키보드와 마우스가 있는 컴퓨터에서 할 수 있어요.');
     addEventListener('keydown', e => { if (['Space', 'Tab', 'Quote', 'Slash'].includes(e.code)) e.preventDefault(); });
     canvas.addEventListener('contextmenu', e => e.preventDefault());
     createUnityInstance(canvas, {
-      dataUrl: 'Build/129e0a2b53eedccaea0821188095f195.data.unityweb', frameworkUrl: 'Build/b27592fb5a90390419d9f0b94fb51e4e.framework.js.unityweb', codeUrl: 'Build/d8bc0a11843df6e7e11408accbbd3379.wasm.unityweb',
+      dataUrl: 'Build/649db40eeef05322c1ac35af20b04524.data.unityweb', frameworkUrl: 'Build/b27592fb5a90390419d9f0b94fb51e4e.framework.js.unityweb', codeUrl: 'Build/0acba8ea312cac71d4bc909f1f344751.wasm.unityweb',
       streamingAssetsUrl: 'StreamingAssets', companyName: 'DefaultCompany', productName: 'SpiderGame', productVersion: '0.1.0'
     }, p => { bar.style.width = 100 * p + '%'; }).then(u => { window.game = u; load.classList.add('off'); canvas.focus(); }).catch(e => { note.textContent = CitySets.T('게임을 열지 못했어요. 새로고침해 보세요. ({0})', e); });
   </script>
