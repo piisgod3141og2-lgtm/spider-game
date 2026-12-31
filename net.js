@@ -21,17 +21,22 @@
       conn.on('data', d => { if (!l.open || !(d instanceof ArrayBuffer) || d.byteLength > 16000) return; l.heard = Date.now(); on.data(l, new Uint8Array(d)); });
       conn.on('close', () => drop(id, l)); conn.on('error', () => drop(id, l)); conn.on('iceStateChanged', s => { if (s === 'failed' || s === 'closed') drop(id, l); });
     }
-    const call = s => add(peer.connect(name(room, s), { serialization: 'raw', reliable: false }), true);
-    const sweeper = setInterval(() => { // 처음에 못 이은 앞자리 사람을 다시 불러 본다
-      if (!seated || !peer || peer.disconnected) return; const now = Date.now(); for (const [id, l] of links) if (!l.open && now - l.since > WAIT) drop(id, l);
-      for (let s = 0; s < seat; s++) if (!links.has(name(room, s))) call(s);
-    }, o.seats > 4 ? 30000 : 5000);
+    // 중계 서버와 끊겨 있는 동안은 부를 수 없다 (connect 가 아무것도 돌려주지 않는다)
+    const call = s => { if (!peer || peer.destroyed || peer.disconnected) return false; const c = peer.connect(name(room, s), { serialization: 'raw', reliable: false }); if (c) add(c, true); return !!c; };
+    // 중계 서버는 한꺼번에 많이 부르면 끊어 버린다. 그래서 있을 만한 자리만 조금씩 부른다:
+    // 들어온 사람이 앞자리(먼저 온 사람)를 부르고, 못 이은 자리와 바로 뒷자리 몇 개만 이따금 다시 불러 본다
+    let turn = 0; const lone = (from, to) => { const r = []; for (let s = from; s < to; s++) if (s !== seat && !links.has(name(room, s))) r.push(s); return r; };
+    const sweeper = setInterval(() => {
+      if (!seated || !peer || peer.disconnected) return; const now = Date.now(); for (const [id, l] of links) if (!l.open && now - l.since > WAIT) drop(id, l); turn++;
+      const low = lone(0, seat); for (let i = 0; i < Math.min(2, low.length); i++) call(low[(turn * 2 + i) % low.length]); if (turn % 2) return; const high = lone(seat + 1, Math.min(o.seats, seat + 7)); if (high.length) call(high[(turn >> 1) % high.length]);
+    }, 2500);
     function sit() {
       if (closed) return; const p = peer = new Peer(name(room, seat), { debug: 0 }); let over = false;
       const again = ms => { if (over || closed) return; over = true; seated = false; for (const [id, l] of [...links]) drop(id, l); try { p.destroy(); } catch (e) { } setTimeout(sit, ms); };
-      p.on('open', () => { retry = 1000; if (seated || closed) return; seated = true; on.seated(seat); for (let s = 0; s < o.seats; s++) if (s !== seat) { if (s < 12) call(s); else setTimeout(() => { if (!over && !closed && seated && !links.has(name(room, s))) call(s); }, (s - 11) * 60); } }); // 자리가 많으면 나누어 부른다
+      const ringAll = () => lone(0, seat).slice(0, 12).forEach((s, i) => setTimeout(() => { if (!over && !closed && seated && !links.has(name(room, s))) call(s); }, i * 200));
+      p.on('open', () => { retry = 1000; if (closed) return; if (seated) { for (const [id, l] of [...links]) if (!l.open && l.mine) drop(id, l); ringAll(); return; } seated = true; on.seated(seat); ringAll(); }); // 끊겼다 다시 이어졌으면 못 이은 사람을 바로 다시 부른다
       p.on('connection', c => add(c, false));
-      p.on('disconnected', () => { if (!over && !closed && seated) setTimeout(() => { if (!closed && !p.destroyed && p.disconnected) p.reconnect(); }, 2000); });
+      p.on('disconnected', () => { if (!over && !closed && seated) setTimeout(() => { if (!closed && !p.destroyed && p.disconnected) try { p.reconnect(); } catch (e) { } }, 2000); });
       p.on('error', e => {
         if (closed || e.type === 'webrtc' || e.type === 'browser-incompatible') return;
         if (e.type === 'peer-unavailable') { const m = /(\S+)$/.exec(e.message || ''), l = m && links.get(m[1]); if (l && !l.open) drop(m[1], l); return; }
