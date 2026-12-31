@@ -85,7 +85,7 @@
     const done = (team, code) => { stop(); post(MATCHED, 0, new Uint8Array([team, ...text.encode(code)])); };
     const enter = () => { info = new Map(); mine = -1; sat = Date.now(); const h = hall = mesh({ prefix: 'hall' + size, seats: 12, rooms: 20 }, {
       join() { }, leave: l => info.delete(l.idx), seated: s => { mine = s; }, full() { },
-      data(l, d) { if (hall !== h) return; let m; try { m = JSON.parse(read.decode(d)); } catch (e) { return; } if (typeof m.code === 'string' && /^\w{6,20}$/.test(m.code) && (m.team === 0 || m.team === 1)) done(m.team, m.code); else if (m.n === 1 || m.n === 2) info.set(l.idx, { n: m.n, t: +m.t || 0, at: Date.now(), seat: l.seat, idx: l.idx }); }
+      data(l, d) { if (hall !== h) return; let m; try { m = JSON.parse(read.decode(d)); } catch (e) { return; } if (typeof m.code === 'string' && /^\w{6,20}$/.test(m.code) && Number.isInteger(m.team) && m.team >= 0 && m.team <= 5) done(m.team, m.code); else if (m.n === 1 || m.n === 2) info.set(l.idx, { n: m.n, t: +m.t || 0, at: Date.now(), came: (info.get(l.idx) || { came: Date.now() }).came, seat: l.seat, idx: l.idx }); }
     }); };
     const say = (o, idx) => hall.send(text.encode(JSON.stringify(o)), idx);
     enter(); timer = setInterval(() => {
@@ -93,6 +93,10 @@
       if (!others.length && now - sat > 15000 && hall.state().room > 1) { hall.close(); enter(); return; } // 뒷방에 혼자 남았으면 앞방으로
       say({ n, t: began }, -1); if (others.some(g => g.seat < mine)) return;
       let list = [{ n, t: began, idx: 0 }, ...others].sort((a, b) => a.t - b.t || a.idx - b.idx), got;
+      if (size === 5) { // 데스매치: 다섯이 모이면 바로, 12초가 지나면 있는 사람끼리 간다 (빈자리는 게임이 AI 로 채운다). team 은 사람 수다
+        if (list.length < 5 && (list.length < 2 || now - Math.min(began, ...others.map(g => g.came)) < 12000)) return; const five = [list.find(g => !g.idx), ...list.filter(g => g.idx).slice(0, 4)], code = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => (b % 36).toString(36)).join('');
+        clearInterval(timer); const tell = () => { for (const g of five) if (g.idx && hall) say({ code, team: five.length }, g.idx); }; tell(); setTimeout(tell, 150); setTimeout(tell, 300); setTimeout(() => done(five.length, code), 500); return;
+      }
       while ((got = pair(list, size))) {
         const code = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => (b % 36).toString(36)).join(''); let me = -1;
         got.forEach((gs, team) => gs.forEach(g => { if (g.idx) { say({ code, team }, g.idx); info.delete(g.idx); } else me = team; }));
