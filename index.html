@@ -24,6 +24,7 @@
     <div id="note"></div>
   </div>
   <script src="settings.js"></script>
+  <script>{ const logo = () => { const i = CitySets.get(3); document.getElementById('logo').src = ['logo.png', 'logo_zh.png', 'logo_en.png', 'logo_ja.png'][i]; }; logo(); CitySets.on(logo); }</script>
   <script src="peerjs.min.js"></script>
   <script src="net.js"></script>
   <script src="firebase-config.js"></script>
@@ -31,14 +32,14 @@
   <script src="firebase-auth-compat.js"></script>
   <script src="firebase-database-compat.js"></script>
   <script src="social.js"></script>
-  <script src="Build/3feeff119c84cb5871c95a80edaa480a.loader.js"></script>
+  <script src="Build/296b249149d8daab78f40ef795a208cd.loader.js"></script>
   <script>
     const load = document.getElementById('load'), bar = document.querySelector('#bar i'), note = document.getElementById('note'), canvas = document.getElementById('game');
     if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) note.textContent = CitySets.T('키보드와 마우스가 있는 컴퓨터에서 할 수 있어요.');
     addEventListener('keydown', e => { if (['Space', 'Tab', 'Quote', 'Slash'].includes(e.code)) e.preventDefault(); });
     canvas.addEventListener('contextmenu', e => e.preventDefault());
     createUnityInstance(canvas, {
-      dataUrl: 'Build/82065165b0bf3081d76dfb06926a4106.data.unityweb', frameworkUrl: 'Build/c39386da944062622121eb3c98f0d28b.framework.js.unityweb', codeUrl: 'Build/304cf0b4dfcfdb7833d5a43d71966486.wasm.unityweb',
+      dataUrl: 'Build/26bea8f4ade1f5e26049d8aca056e122.data.unityweb', frameworkUrl: 'Build/c39386da944062622121eb3c98f0d28b.framework.js.unityweb', codeUrl: 'Build/b341fc2cd03d9d26b353b04834c2e456.wasm.unityweb',
       streamingAssetsUrl: 'StreamingAssets', companyName: 'DefaultCompany', productName: 'SpiderGame', productVersion: '0.1.0',
       // 함께 하기·친구창 쪽에서 난 작은 오류로 게임까지 멈추지 않게 한다
       errorHandler: (m, file) => /(net|social|settings|peerjs\.min|firebase[\w-]*)\.js/.test(String(file)) && (console.warn(m), true)
