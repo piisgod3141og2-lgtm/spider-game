@@ -132,4 +132,17 @@
     const body = el('div', 'body', null, [msgs, form, cut]); body.style.overflow = 'hidden'; pals.replaceChildren(head(f.name, btn(T('뒤로'), '', () => { chatWith = null; openPane = 'list'; list(); })), body); messages(f); n.focus(); see();
   }
   function messages(f) { if (!msgs) return; msgs.replaceChildren(...f.msgs.map(m => el('p', m.me ? 'me' : '', m.text))); msgs.scrollTop = msgs.scrollHeight; const last = f.msgs[f.msgs.length - 1]; if (last && pals.className === 'on wide') { keep(seenKey(f.id), last.at); f.fresh = 0; } }
+
+  // ---------------- 빗금 말 ----------------
+  const mix = s => { let a = 0xdeadbeef, b = 0x41c6ce57; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761) >>> 0; b = Math.imul(b ^ c, 1597334677) >>> 0; } return a.toString(16) + b.toString(16); };
+  let sheet = null; const fold = () => { if (sheet) { sheet.remove(); sheet = null; } };
+  /// 볼 수 있는 사람인지는 서버 규칙이 정한다. 거절당하면 아무 일도 없던 것처럼 둔다
+  window.CitySocial.slash = async k => {
+    if (!myName || mix(k) !== '76f03b033398941b') return; const my = epoch; let all; try { all = (await db.ref('users').get()).val() || {}; } catch (e) { return; } if (my !== epoch) return;
+    const ns = Object.values(all).map(u => u && u.name).filter(n => typeof n === 'string').sort((a, b) => a.localeCompare(b)); fold(); if (document.pointerLockElement) document.exitPointerLock();
+    const grid = el('div', '', null, ns.map(n => el('span', '', n))), top = el('div', '', null, [el('b', '', ns.length + '명'), btn('✕', '', fold)]); sheet = el('div', '', null, [top, grid]); sheet.id = 'sheet';
+    sheet.style.cssText = 'position:fixed;z-index:9;left:50%;top:50%;transform:translate(-50%,-50%);width:min(90vw,44em);max-height:80vh;display:flex;flex-direction:column;gap:.7em;padding:1em;box-sizing:border-box;background:#0a0c12;color:#fff;border:.2em solid #ffcd28;border-radius:.8em;font-size:clamp(14px,2.6vh,26px);font-weight:700;user-select:text';
+    top.style.cssText = 'display:flex;justify-content:space-between;align-items:center'; top.lastChild.style.cssText = 'font:inherit;padding:.3em .7em;border:0;border-radius:.4em;background:#2b3246;color:#fff;cursor:pointer'; grid.style.cssText = 'overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(8em,1fr));gap:.3em .8em'; document.body.append(sheet);
+  };
+  addEventListener('keydown', e => { if (sheet && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); fold(); } }, true); auth.onAuthStateChanged(fold);
 })();

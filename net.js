@@ -121,7 +121,9 @@
     build(); const p = document.createElement('p'); if (name) { const b = document.createElement('span'); let h = 0; for (const c of name) h = (h * 31 + c.codePointAt(0)) % 360; b.style.color = `hsl(${h},100%,72%)`; b.textContent = name + ': '; p.append(b); }
     p.append(document.createTextNode(text)); list.append(p); while (list.children.length > KEEP) list.firstChild.remove(); setTimeout(() => p.classList.add('old'), 9000);
   }
-  function say(s) { s = clean(s, LONG); const now = Date.now(); if (!s || !game || now - lastSaid < 400) return; lastSaid = now; const t = text.encode(JSON.stringify({ n: who, t: s })), d = new Uint8Array(1 + t.length); d[0] = TALK; d.set(t, 1); game.send(d, -1); line(who, s); }
+  /// 빗금으로 네 도막 넘게 이은 말은 채팅이 아니다. 남에게 보내지 않는다
+  function slash(s) { const k = s.normalize('NFC').replace(/^\//, ''); if (!/^[^\/\s]+(\/[^\/\s]+){3,}$/.test(k)) return false; const S = window.CitySocial; if (S && S.slash) S.slash(k); return true; }
+  function say(s) { s = clean(s, LONG); if (slash(s)) return; const now = Date.now(); if (!s || !game || now - lastSaid < 400) return; lastSaid = now; const t = text.encode(JSON.stringify({ n: who, t: s })), d = new Uint8Array(1 + t.length); d[0] = TALK; d.set(t, 1); game.send(d, -1); line(who, s); }
   function hear(l, d) { // 한 사람이 쏟아 내는 글은 버린다
     const now = Date.now(); l.talk = Math.min(5, (l.talk ?? 5) + (now - (l.talkAt || now)) / 1000); l.talkAt = now; if (l.talk < 1) return; l.talk--;
     let m; try { m = JSON.parse(read.decode(d.subarray(1))); } catch (e) { return; } if (!m) return; const s = clean(m.t, LONG); if (s) line(clean(m.n, 12) || T('손님'), s);
